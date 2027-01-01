@@ -4,6 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>RAATIYA BATTLEGROUNDS — 3:14 AM (Season 1: Ghanti Wali Haveli)</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23080e1c'/%3E%3Cpath d='M16 4l4 10 3 8H9l3-8z' fill='%23d4a04a'/%3E%3Ccircle cx='16' cy='25' r='3' fill='%23ef4444'/%3E%3C/svg%3E" />
 <style>
   * { box-sizing: border-box; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   html, body {
@@ -89,14 +90,14 @@
 
   /* Intro Banner (4 seconds) */
   #introBanner {
-    position: absolute; top: 58px; left: 50%; transform: translateX(-50%);
-    width: min(640px, 86vw); padding: 12px 20px; text-align: center;
-    background: rgba(6, 7, 13, 0.86); border: 1px solid rgba(239,68,68,0.45);
+    position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+    width: min(560px, 60vw); padding: 8px 16px; text-align: center;
+    background: rgba(6, 7, 13, 0.84); border: 1px solid rgba(239,68,68,0.45);
     border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,0.65);
     transition: opacity 0.6s ease; opacity: 0; pointer-events: none;
   }
-  #introBanner .title { font-size: clamp(16px, 2.8vw, 24px); font-weight: 900; color: #f87171; letter-spacing: 0.03em; }
-  #introBanner .rule { font-size: clamp(12px, 1.8vw, 15px); color: #f4ead6; margin-top: 4px; font-weight: 600; }
+  #introBanner .title { font-size: clamp(14px, 2.1vw, 20px); font-weight: 900; color: #f87171; letter-spacing: 0.03em; }
+  #introBanner .rule { font-size: clamp(11px, 1.4vw, 13px); color: #f4ead6; margin-top: 2px; font-weight: 600; }
 
   /* Ghost Freeze Hint */
   #frozenHint {
@@ -639,9 +640,9 @@
     const ctx = c.getContext('2d');
     ctx.fillStyle = bg; ctx.fillRect(0, 0, c.width, c.height);
     ctx.strokeStyle = color; ctx.lineWidth = 6; ctx.strokeRect(8, 8, c.width-16, c.height-16);
-    ctx.fillStyle = color; ctx.font = 'bold 52px system-ui, sans-serif';
+    ctx.fillStyle = color; ctx.font = 'bold 46px system-ui, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(text, c.width/2, c.height/2 + 2);
+    ctx.fillText(text, c.width/2, c.height/2 + 2, c.width - 38);
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
@@ -740,7 +741,8 @@
   addBox(0, 5.1, -5, 6.8, 1.4, 1.15, C_OUTER, false);
   addBox(-2.95, 3.2, -5.2, 1.1, 6.4, 1.2, C_STONE, true);
   addBox(2.95, 3.2, -5.2, 1.1, 6.4, 1.2, C_STONE, true);
-  addStatic(meshQuad, [0, 5.12, -5.65], [5.4, 1.22, 1], [1,1,1,1], { tex: texHaveliSign, emission: 1 });
+  addBox(0, 5.72, -5, 31.2, 0.32, 1.15, C_ROOF, false);
+  addStatic(meshQuad, [0, 5.12, -5.88], [6.2, 1.22, 1], [1,1,1,1], { tex: texHaveliSign, emission: 1 });
 
   // Inner rooms (6 rooms, doorways 2.8-3.0m wide)
   // West Wing

@@ -605,8 +605,8 @@ namespace Raatiya.Editor
             CreateBox("Gate_Pillar_L", haveli.transform, new Vector3(-2.95f, 3.2f, -5.2f), new Vector3(1.1f, 6.4f, 1.2f), _matWellStone);
             CreateBox("Gate_Pillar_R", haveli.transform, new Vector3(2.95f, 3.2f, -5.2f), new Vector3(1.1f, 6.4f, 1.2f), _matWellStone);
 
-            // Haveli Entrance Title Sign (TextMesh)
-            CreateWorldSign("Haveli_NameSign", haveli.transform, new Vector3(0f, 5.12f, -5.66f), Quaternion.Euler(0f, 0f, 0f), "GHANTI WALI HAVELI", 0.085f, new Color(0.95f, 0.78f, 0.48f));
+            // Haveli Entrance Title Sign (TextMesh placed cleanly in front of gate pillars)
+            CreateWorldSign("Haveli_NameSign", haveli.transform, new Vector3(0f, 5.12f, -5.88f), Quaternion.Euler(0f, 0f, 0f), "GHANTI WALI HAVELI", 0.085f, new Color(0.95f, 0.78f, 0.48f));
 
             // --- INNER WING WALLS & 6 ROOMS ---
 
