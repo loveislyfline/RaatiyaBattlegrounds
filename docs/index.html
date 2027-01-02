@@ -30,6 +30,26 @@
     position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 9;
     background: rgba(190, 218, 255, 0.55);
   }
+  #lensVignette {
+    position: fixed; inset: 0; pointer-events: none; z-index: 7;
+    background: radial-gradient(ellipse at center, rgba(0,0,0,0) 48%, rgba(2,4,10,0.46) 80%, rgba(0,0,0,0.82) 100%);
+  }
+  #filmGrain {
+    position: fixed; inset: -10%; pointer-events: none; z-index: 8; opacity: 0.045;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-size: 180px 180px;
+    animation: grainShift 0.35s steps(2) infinite;
+  }
+  @keyframes grainShift {
+    0% { transform: translate(0,0); } 50% { transform: translate(-2%, 2%); } 100% { transform: translate(1%, -1%); }
+  }
+  #btnCamMode {
+    pointer-events: auto; padding: 4px 10px; border-radius: 5px; font-size: 10px; font-weight: 900;
+    background: rgba(20, 42, 72, 0.90); color: #bae6fd; letter-spacing: 0.06em;
+    border: 1px solid rgba(56, 189, 248, 0.58); cursor: pointer; white-space: nowrap;
+  }
+  #btnCamMode.fpp { background: rgba(16, 118, 148, 0.94); color: #fff; border-color: #e0f2fe; }
+  .timer-btn-row { display: flex; gap: 5px; align-items: center; }
 
   /* ==================== SCREEN 1: TITLE ==================== */
   #screenTitle {
@@ -349,6 +369,8 @@
 <body>
 
 <canvas id="gameCanvas"></canvas>
+<div id="lensVignette"></div>
+<div id="filmGrain"></div>
 <div id="lightningFlash"></div>
 <div id="damageFlash"></div>
 
@@ -450,7 +472,10 @@
   <div class="top-right">
     <div class="timer-stack">
       <div id="timerBadge">AGLI GHANTI  01:00</div>
-      <button id="ringTestBtn">GHANTI TEST (G)</button>
+      <div class="timer-btn-row">
+        <button id="btnCamMode" title="Switch FPP / TPP (V)">TPP</button>
+        <button id="ringTestBtn">GHANTI TEST (G)</button>
+      </div>
     </div>
     <canvas id="miniMap" width="128" height="128"></canvas>
   </div>
@@ -481,7 +506,7 @@
   <button class="act-btn" id="btnRun">RUN</button>
   <button class="act-btn" id="btnJump">JUMP</button>
 </div>
-<div id="pcHint">WASD: Chalo · Right Drag / L-Lock: Camera · Space: Jump · Shift: Run · C: Crouch · F: Torch · G: Ghanti Test</div>
+<div id="pcHint">WASD: Chalo · V: FPP/TPP · Drag / L-Lock: Camera · Space: Jump · Shift: Run · C: Crouch · F: Torch · G: Ghanti Test</div>
 
 <!-- DEATH OVERLAY -->
 <div id="deathOverlay" class="end-overlay hidden">
@@ -658,6 +683,48 @@
     g.gain.setValueAtTime(0.09,now); g.gain.exponentialRampToValueAtTime(0.001,now+0.07);
     o.connect(g); g.connect(audioCtx.destination); o.start(now); o.stop(now+0.08);
   }
+  // Realistic boot footstep crunch (filtered noise burst + low heel thump)
+  let _noiseBuf = null;
+  function getNoiseBuf(){
+    if(!audioCtx) return null;
+    if(_noiseBuf) return _noiseBuf;
+    const len = Math.floor(audioCtx.sampleRate * 0.25);
+    _noiseBuf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const d = _noiseBuf.getChannelData(0);
+    for(let i=0;i<len;i++) d[i] = Math.random()*2 - 1;
+    return _noiseBuf;
+  }
+  function playFootstep(isRun, isCrouch){
+    if(!audioCtx)return; const now=audioCtx.currentTime, nb=getNoiseBuf(); if(!nb)return;
+    const src=audioCtx.createBufferSource(); src.buffer=nb;
+    const f=audioCtx.createBiquadFilter(); f.type='bandpass'; f.frequency.value=isRun?520:(isCrouch?290:410)+Math.random()*90; f.Q.value=1.2;
+    const g=audioCtx.createGain(); const vol=isRun?0.12:(isCrouch?0.04:0.075);
+    g.gain.setValueAtTime(0.0001,now); g.gain.linearRampToValueAtTime(vol,now+0.01); g.gain.exponentialRampToValueAtTime(0.0001,now+0.09);
+    src.connect(f); f.connect(g); g.connect(audioCtx.destination); src.start(now); src.stop(now+0.1);
+  }
+  function playJumpPush(){
+    if(!audioCtx)return; const now=audioCtx.currentTime, nb=getNoiseBuf(); if(!nb)return;
+    const src=audioCtx.createBufferSource(); src.buffer=nb;
+    const f=audioCtx.createBiquadFilter(); f.type='lowpass'; f.frequency.setValueAtTime(600,now); f.frequency.exponentialRampToValueAtTime(180,now+0.12);
+    const g=audioCtx.createGain(); g.gain.setValueAtTime(0.08,now); g.gain.exponentialRampToValueAtTime(0.0001,now+0.13);
+    src.connect(f); f.connect(g); g.connect(audioCtx.destination); src.start(now); src.stop(now+0.14);
+  }
+  function playLandThud(impact){
+    if(!audioCtx)return; const now=audioCtx.currentTime, nb=getNoiseBuf();
+    const amp=clamp(impact,0.18,1.0);
+    // Low weighted boot impact
+    const o=audioCtx.createOscillator(), og=audioCtx.createGain();
+    o.type='sine'; o.frequency.setValueAtTime(105,now); o.frequency.exponentialRampToValueAtTime(34,now+0.16);
+    og.gain.setValueAtTime(0.20*amp,now); og.gain.exponentialRampToValueAtTime(0.0001,now+0.18);
+    o.connect(og); og.connect(audioCtx.destination); o.start(now); o.stop(now+0.2);
+    // Stone/gravel crunch
+    if(nb){
+      const src=audioCtx.createBufferSource(); src.buffer=nb;
+      const f=audioCtx.createBiquadFilter(); f.type='bandpass'; f.frequency.value=340+amp*180; f.Q.value=0.9;
+      const g=audioCtx.createGain(); g.gain.setValueAtTime(0.14*amp,now); g.gain.exponentialRampToValueAtTime(0.0001,now+0.14);
+      src.connect(f); f.connect(g); g.connect(audioCtx.destination); src.start(now); src.stop(now+0.15);
+    }
+  }
 
   // ==================== WEBGL INIT ====================
   const canvas = document.getElementById('gameCanvas');
@@ -687,6 +754,15 @@
     uniform vec3 uTorchPos; uniform vec3 uTorchDir; uniform float uTorchOn; uniform float uTorchIntensity;
     uniform vec3 uPointPos[10]; uniform vec3 uPointColor[10]; uniform float uPointRange[10];
 
+    float hash31(vec3 p) {
+      return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+    }
+
+    // ACES Filmic tone mapping — removes flat cartoon plastic look!
+    vec3 acesFilm(vec3 x) {
+      return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+    }
+
     void main() {
       vec4 base = uColor;
       if (uUseTex > 0.5) {
@@ -700,6 +776,10 @@
         gl_FragColor = vec4(mix(uFogColor, base.rgb * 1.15, fogF), base.a);
         return;
       }
+      // Subtle world-space surface micro-grit so plaster/earth/cobbles look weathered, not plastic
+      float grit = (hash31(floor(vWorldPos * 14.0)) - 0.5) * 0.095;
+      base.rgb = max(vec3(0.0), base.rgb + grit * (1.0 - min(uSpec, 0.85)));
+
       vec3 N = normalize(vNormal);
       vec3 V = normalize(uCamPos - vWorldPos);
       vec3 lit = mix(uAmbGround, uAmbSky, N.y * 0.5 + 0.5);
@@ -709,33 +789,40 @@
       vec3 specCol = vec3(0.0);
       if (uSpec > 0.01 && ndl > 0.0) {
         vec3 H = normalize(Lmoon + V);
-        specCol += uMoonColor * pow(max(dot(N, H), 0.0), 26.0) * uSpec * 0.9;
+        specCol += uMoonColor * pow(max(dot(N, H), 0.0), 28.0) * uSpec * 1.05;
       }
       for (int i = 0; i < 10; i++) {
         vec3 toL = uPointPos[i] - vWorldPos; float d = length(toL); float r = uPointRange[i];
         if (d < r) {
-          vec3 L = toL / max(d, 0.001); float att = pow(1.0 - d / r, 1.72);
-          float pl = max(dot(N, L), 0.16); lit += uPointColor[i] * att * pl;
+          vec3 L = toL / max(d, 0.001); float att = pow(1.0 - d / r, 1.9);
+          float pl = max(dot(N, L), 0.14); lit += uPointColor[i] * att * pl * 1.18;
           if (uSpec > 0.01) {
             vec3 H = normalize(L + V);
-            specCol += uPointColor[i] * pow(max(dot(N, H), 0.0), 24.0) * uSpec * att * 0.65;
+            specCol += uPointColor[i] * pow(max(dot(N, H), 0.0), 24.0) * uSpec * att * 0.72;
           }
         }
       }
+      // Dual-zone realistic halogen flashlight (bright inner hot-spot + soft wide spill)
       if (uTorchOn > 0.5) {
-        vec3 toT = vWorldPos - uTorchPos; float td = length(toT); float tr = 26.0;
+        vec3 toT = vWorldPos - uTorchPos; float td = length(toT); float tr = 28.0;
         if (td < tr) {
           vec3 dirT = toT / max(td, 0.001);
-          float spot = smoothstep(0.75, 0.95, dot(dirT, normalize(uTorchDir)));
-          float att = pow(1.0 - td / tr, 1.22);
-          float tndl = max(dot(N, -dirT), 0.18);
-          lit += vec3(1.0, 0.94, 0.78) * spot * att * tndl * 3.0 * uTorchIntensity;
+          float c = dot(dirT, normalize(uTorchDir));
+          float core = smoothstep(0.92, 0.985, c);
+          float spill = smoothstep(0.68, 0.92, c) * 0.55;
+          float att = 1.0 / (1.0 + 0.045 * td + 0.012 * td * td);
+          float tndl = max(dot(N, -dirT), 0.22);
+          lit += vec3(1.0, 0.93, 0.76) * (core * 2.55 + spill * 1.15) * att * tndl * 2.35 * uTorchIntensity;
         }
       }
-      vec3 finalCol = base.rgb * lit + specCol + base.rgb * uEmission;
+      vec3 hdr = base.rgb * lit + specCol + base.rgb * uEmission;
+      vec3 mapped = acesFilm(hdr * 1.15);
+      // Slight gritty horror desaturation in deep shadows
+      float lum = dot(mapped, vec3(0.299, 0.587, 0.114));
+      mapped = mix(vec3(lum), mapped, 0.90);
       float dist = length(vWorldPos - uCamPos);
       float fogF = clamp(exp(-pow(dist * uFogDensity, 2.0)), 0.0, 1.0);
-      gl_FragColor = vec4(mix(uFogColor, finalCol, fogF), base.a);
+      gl_FragColor = vec4(mix(uFogColor, mapped, fogF), base.a);
     }
   `;
   function comp(type, src){ const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s); if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(s)); return s; }
@@ -1093,7 +1180,7 @@
   // Ground & Textured Cobble Roads
   addB(0,-0.5,0,124,1,124,C_WHITE,{mesh:meshBoxGround,tex:texGround,collide:false});
   addB(0,0.02,-26,6.4,0.04,44,C_WHITE,{mesh:meshBoxRoad,tex:texRoad,collide:false});
-  addB(0,0.02,-18,88,0.04,4.8,[0.9,0.88,0.84,1],{mesh:meshBoxWall,tex:texRoad,collide:false});
+  addB(0,0.02,-18,4.8,0.04,88,[0.9,0.88,0.84,1],{mesh:meshBoxRoad,tex:texRoad,ry:Math.PI*0.5,collide:false});
   addB(18.5,0.02,-3,4.2,0.04,30,[0.9,0.88,0.84,1],{mesh:meshBoxRoad,tex:texRoad,collide:false});
   addB(-19,0.02,-3,4.0,0.04,30,[0.9,0.88,0.84,1],{mesh:meshBoxRoad,tex:texRoad,collide:false});
 
@@ -1215,7 +1302,8 @@
 
   // ==================== APP STATE & FLOW ====================
   let appScreen = 'title', lobbyYaw = 0.08, lobbyAutoSpin = true, lobbyDragId = null, lobbyDragLastX = 0;
-  const player = { x:0,y:0,z:-21,vy:0,yaw:0,hp:100,maxHp:100,dead:false,won:false,grounded:true,crouch:false,runToggle:false,shiftHeld:false,heightRatio:1,damageCd:0,nearDiya:false,torchOn:true,battery:100,recharging:false,speedMag:0,animPhase:0,torchDark:1 };
+  let camMode = 'tpp'; // 'tpp' | 'fpp'
+  const player = { x:0,y:0,z:-21,vx:0,vz:0,vy:0,yaw:0,hp:100,maxHp:100,dead:false,won:false,grounded:true,crouch:false,runToggle:false,shiftHeld:false,heightRatio:1,damageCd:0,nearDiya:false,torchOn:true,battery:100,recharging:false,speedMag:0,animPhase:0,torchDark:1,coyote:0,jumpBuf:0,peakFall:0,landDip:0,landVel:0,landRec:0,lastStepSgn:1,swayX:0,swayY:0 };
   const cam = { yaw:0, pitch:0.20, dist:4.6, curDist:4.6, shakeTime:0, shakeAmp:0 };
   const ghost = { x:5, z:15.6, yaw:Math.PI, state:'ward', unfreezeTimer:0, attackCd:0, lastSpawn:-1, lastHiss:0 };
   const ghanti = { interval:60, timer:60, activeTimer:0 };
@@ -1246,7 +1334,8 @@
   }
   function fmtTime(sec){const s=Math.max(0,Math.floor(sec)); return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;}
   function respawn(){
-    player.x=0;player.y=0;player.z=-21;player.vy=0;player.yaw=0;player.hp=100;player.dead=false;player.won=false;
+    player.x=0;player.y=0;player.z=-21;player.vx=0;player.vz=0;player.vy=0;player.yaw=0;player.hp=100;player.dead=false;player.won=false;
+    player.coyote=0;player.jumpBuf=0;player.peakFall=0;player.landDip=0;player.landVel=0;player.landRec=0;player.swayX=0;player.swayY=0;
     player.battery=100;player.torchOn=true;player.crouch=false;player.runToggle=false;player.torchDark=1;player.animPhase=0;
     cam.yaw=0;cam.pitch=0.20;
     ghost.x=5;ghost.z=15.6;ghost.yaw=Math.PI;ghost.state='ward';ghost.unfreezeTimer=0;
@@ -1421,14 +1510,29 @@
   elJoy.addEventListener('pointerup',endJoy); elJoy.addEventListener('pointercancel',endJoy);
 
   elLookPad.addEventListener('pointerdown',e=>{look.id=e.pointerId;look.lx=e.clientX;look.ly=e.clientY;elLookPad.setPointerCapture(e.pointerId);});
-  elLookPad.addEventListener('pointermove',e=>{if(e.pointerId!==look.id)return;cam.yaw-=(e.clientX-look.lx)*0.0062;cam.pitch=clamp(cam.pitch+(e.clientY-look.ly)*0.0052,-0.45,0.98);look.lx=e.clientX;look.ly=e.clientY;});
+  elLookPad.addEventListener('pointermove',e=>{if(e.pointerId!==look.id)return;
+    const dx=e.clientX-look.lx, dy=e.clientY-look.ly;
+    cam.yaw-=dx*0.0062;
+    const minP=camMode==='fpp'?-1.08:-0.45, maxP=camMode==='fpp'?1.05:0.98;
+    cam.pitch=clamp(cam.pitch+dy*0.0052,minP,maxP);
+    player.swayX=clamp(player.swayX-dx*0.0014,-0.08,0.08);
+    player.swayY=clamp(player.swayY+dy*0.0012,-0.06,0.06);
+    look.lx=e.clientX;look.ly=e.clientY;});
   const endLook=e=>{if(e.pointerId===look.id)look.id=null;}; elLookPad.addEventListener('pointerup',endLook); elLookPad.addEventListener('pointercancel',endLook);
 
-  const btnTorch=document.getElementById('btnTorch'),btnRun=document.getElementById('btnRun'),btnCrouch=document.getElementById('btnCrouch');
-  function updateButtonVisuals(){const on=player.torchOn&&player.battery>0;btnTorch.classList.toggle('torch-on',on);btnTorch.innerHTML=on?'TORCH<br>ON':'TORCH<br>OFF';btnRun.classList.toggle('active',player.runToggle);btnCrouch.classList.toggle('active',player.crouch);}
-  const doJump=()=>{if(player.grounded&&!player.dead&&!player.won){player.crouch=false;player.vy=7.4;player.grounded=false;updateButtonVisuals();}};
+  const btnTorch=document.getElementById('btnTorch'),btnRun=document.getElementById('btnRun'),btnCrouch=document.getElementById('btnCrouch'),btnCamMode=document.getElementById('btnCamMode');
+  function updateButtonVisuals(){
+    const on=player.torchOn&&player.battery>0;
+    btnTorch.classList.toggle('torch-on',on); btnTorch.innerHTML=on?'TORCH<br>ON':'TORCH<br>OFF';
+    btnRun.classList.toggle('active',player.runToggle); btnCrouch.classList.toggle('active',player.crouch);
+    btnCamMode.textContent=camMode==='fpp'?'FPP':'TPP';
+    btnCamMode.classList.toggle('fpp',camMode==='fpp');
+  }
+  const toggleCamMode=()=>{initAudio();playClick();camMode=camMode==='tpp'?'fpp':'tpp';updateButtonVisuals();showStoryToast('CAMERA MODE',camMode==='fpp'?'First-Person (FPP) ON — Torch seedha aankhon ki disha me!':'Third-Person (TPP) ON',1.8);};
+  const doJump=()=>{if(!player.dead&&!player.won){player.jumpBuf=0.14;}};
   const toggleTorch=()=>{if(player.torchOn)player.torchOn=false;else if(player.battery>1)player.torchOn=true;updateButtonVisuals();};
   document.getElementById('btnJump').addEventListener('click',doJump);
+  btnCamMode.addEventListener('click',toggleCamMode);
   btnRun.addEventListener('click',()=>{player.runToggle=!player.runToggle;if(player.runToggle)player.crouch=false;updateButtonVisuals();});
   btnCrouch.addEventListener('click',()=>{player.crouch=!player.crouch;if(player.crouch)player.runToggle=false;updateButtonVisuals();});
   btnTorch.addEventListener('click',toggleTorch);
@@ -1436,11 +1540,18 @@
 
   window.addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=true;if(k==='shift')player.shiftHeld=true;if(appScreen!=='game')return;
     if(k===' '){e.preventDefault();doJump();}if(k==='c'){player.crouch=!player.crouch;if(player.crouch)player.runToggle=false;updateButtonVisuals();}
+    if(k==='v')toggleCamMode();
     if(k==='f')toggleTorch();if(k==='g'&&!player.won){initAudio();triggerGhanti();}if(k==='r'&&(player.dead||player.won))startMatch();
     if(k==='l'){if(document.pointerLockElement===canvas)document.exitPointerLock();else canvas.requestPointerLock&&canvas.requestPointerLock();}
   });
   window.addEventListener('keyup',e=>{const k=e.key.toLowerCase();keys[k]=false;if(k==='shift')player.shiftHeld=false;});
-  window.addEventListener('mousemove',e=>{if(appScreen==='game'&&document.pointerLockElement===canvas){cam.yaw-=e.movementX*0.0038;cam.pitch=clamp(cam.pitch+e.movementY*0.0032,-0.45,0.98);}});
+  window.addEventListener('mousemove',e=>{if(appScreen==='game'&&document.pointerLockElement===canvas){
+    cam.yaw-=e.movementX*0.0038;
+    const minP=camMode==='fpp'?-1.08:-0.45, maxP=camMode==='fpp'?1.05:0.98;
+    cam.pitch=clamp(cam.pitch+e.movementY*0.0032,minP,maxP);
+    player.swayX=clamp(player.swayX-e.movementX*0.0012,-0.08,0.08);
+    player.swayY=clamp(player.swayY+e.movementY*0.0010,-0.06,0.06);
+  }});
 
   // ==================== DRAW HELPERS ====================
   function drawMesh(mesh,mat,col,opts={}){
@@ -1682,13 +1793,74 @@
       const fx=Math.sin(cam.yaw),fz=Math.cos(cam.yaw),rx=-Math.cos(cam.yaw),rz=Math.sin(cam.yaw);
       const mx=fx*iy+rx*ix, mz=fz*iy+rz*ix, moving=Math.hypot(mx,mz)>0.05;
       const isRun=(player.runToggle||player.shiftHeld)&&!player.crouch&&moving;
-      const spd=player.crouch?2.5:(isRun?7.6:4.5);
-      player.speedMag=moving?spd:0;
-      if(moving){player.yaw=lerpAngle(player.yaw,Math.atan2(mx,mz),dt*11); player.animPhase+=dt*(isRun?11.5:(player.crouch?5.6:7.8));}
-      const np=resolveXZ(player.x+mx*spd*dt,player.z+mz*spd*dt,0.42,player.y+0.85);
+      const landSlow=player.landRec>0?0.62:1.0;
+      const targetSpd=(player.crouch?2.5:(isRun?7.5:4.5))*landSlow;
+
+      // Ground acceleration vs realistic mid-air momentum control
+      const accel=player.grounded?14.0:3.2;
+      player.vx=lerp(player.vx, mx*targetSpd, dt*accel);
+      player.vz=lerp(player.vz, mz*targetSpd, dt*accel);
+      player.speedMag=Math.hypot(player.vx, player.vz);
+
+      if(camMode==='fpp'){
+        player.yaw=cam.yaw;
+      } else if(moving){
+        player.yaw=lerpAngle(player.yaw,Math.atan2(mx,mz),dt*11);
+      }
+
+      if(player.grounded && player.speedMag>0.35){
+        player.animPhase+=dt*(isRun?11.6:(player.crouch?5.6:7.8));
+        // Sync realistic boot footsteps right when stride crosses zero!
+        const sgn=Math.sin(player.animPhase)>=0?1:-1;
+        if(sgn!==player.lastStepSgn){
+          player.lastStepSgn=sgn;
+          playFootstep(isRun, player.crouch);
+        }
+      }
+
+      const np=resolveXZ(player.x+player.vx*dt,player.z+player.vz*dt,0.42,player.y+0.85);
       player.x=np[0]; player.z=np[1];
-      player.vy-=21*dt; player.y+=player.vy*dt; if(player.y<=0){player.y=0;player.vy=0;player.grounded=true;}
-      player.heightRatio=lerp(player.heightRatio,player.crouch?0.68:1,dt*10);
+
+      // Realistic weighty Jump Physics: coyote time + jump buffer + asymmetric gravity (faster fall!)
+      if(player.grounded) player.coyote=0.11; else player.coyote=Math.max(0, player.coyote-dt);
+      if(player.jumpBuf>0) player.jumpBuf=Math.max(0, player.jumpBuf-dt);
+      if(player.landRec>0) player.landRec=Math.max(0, player.landRec-dt);
+
+      if(player.jumpBuf>0 && player.coyote>0){
+        player.jumpBuf=0; player.coyote=0; player.grounded=false;
+        player.crouch=false; player.vy=6.95; player.peakFall=0;
+        player.landVel-=0.6; // subtle push-off feel
+        playJumpPush(); updateButtonVisuals();
+      }
+
+      const grav = player.vy > 0 ? 23.0 : 33.0; // snappy rise, heavy realistic drop!
+      if(!player.grounded){
+        player.vy -= grav * dt;
+        if(player.vy < player.peakFall) player.peakFall = player.vy;
+        player.y += player.vy * dt;
+        if(player.y <= 0){
+          const impact = clamp((-player.peakFall - 2.0) / 9.0, 0.15, 1.0);
+          player.y=0; player.vy=0; player.grounded=true;
+          // Weighted camera dip + brief recovery crouch + boot thud!
+          player.landDip = Math.max(player.landDip, 0.18 * impact + 0.04);
+          player.landVel = -1.6 * impact;
+          player.landRec = 0.14 * impact;
+          if(impact > 0.25){ cam.shakeTime=Math.max(cam.shakeTime,0.16); cam.shakeAmp=Math.max(cam.shakeAmp,0.08*impact); }
+          playLandThud(impact);
+          player.peakFall=0;
+        }
+      }
+
+      // Smooth spring damping for landing dip & viewmodel turn inertia sway
+      const springF = -player.landDip * 85.0 - player.landVel * 14.0;
+      player.landVel += springF * dt;
+      player.landDip += player.landVel * dt;
+      if(Math.abs(player.landDip)<0.001 && Math.abs(player.landVel)<0.005){player.landDip=0;player.landVel=0;}
+      player.swayX=lerp(player.swayX,0,dt*9);
+      player.swayY=lerp(player.swayY,0,dt*9);
+
+      const crouchDrop = player.crouch ? 0.68 : (player.landRec>0 ? 0.88 : 1.0);
+      player.heightRatio=lerp(player.heightRatio, crouchDrop, dt*10);
 
       // Diya safe points
       player.nearDiya=diyas.some(d=>(player.x-d.x)**2+(player.z-d.z)**2<=3.9*3.9);
@@ -1701,7 +1873,6 @@
         if(!k.found && Math.hypot(player.x-k.x, player.z-k.z)<2.35){
           k.found=true; keysFound++; playKeyChime(); showStoryToast(k.label, k.msg, 5.2);
           if(keysFound===3){
-            // Boost tension when carrying all 3 keys!
             lightningFlash=0.65;
             if(ghost.state==='ward') triggerGhanti();
           }
@@ -1738,16 +1909,29 @@
     if(bellPivot.swingTimer>0){bellPivot.swingTimer-=dt;bellPivot.swingAngle=Math.sin(t*7.2)*0.48*clamp(bellPivot.swingTimer/6.4,0,1);}
     else bellPivot.swingAngle=lerp(bellPivot.swingAngle,0,dt*4);
 
-    // Camera with subtle step-bob & wall collision
-    const stepBob=(player.speedMag>0.2&&player.grounded&&!player.crouch)?Math.sin(player.animPhase*2)*0.032:0;
-    const pivX=player.x-Math.cos(cam.yaw)*0.56, pivY=player.y+1.54*player.heightRatio+stepBob, pivZ=player.z+Math.sin(cam.yaw)*0.56;
-    const bX=-Math.sin(cam.yaw)*Math.cos(cam.pitch), bY=Math.sin(cam.pitch), bZ=-Math.cos(cam.yaw)*Math.cos(cam.pitch);
-    const wh=rayHit(pivX,pivY,pivZ,bX,bY,bZ,cam.dist);
-    cam.curDist=lerp(cam.curDist, wh.hit?Math.max(1.15,wh.dist-0.35):cam.dist, dt*(wh.hit?22:8));
-    let cx=pivX+bX*cam.curDist, cy=Math.max(0.45,pivY+bY*cam.curDist), cz=pivZ+bZ*cam.curDist;
+    // Camera: REAL First-Person (FPP) OR BGMI Third-Person (TPP) with head-bob + landing dip!
+    const breathBob = Math.sin(t*1.9)*0.012;
+    const stepBob=(player.speedMag>0.3&&player.grounded)?Math.sin(player.animPhase*2)*(camMode==='fpp'?0.052:0.032):0;
+    const dipOffset = -player.landDip * 0.65;
+    let cx, cy, cz, lookTX, lookTY, lookTZ;
+    const fDirX=Math.sin(cam.yaw)*Math.cos(cam.pitch), fDirY=-Math.sin(cam.pitch), fDirZ=Math.cos(cam.yaw)*Math.cos(cam.pitch);
+
+    if(camMode==='fpp'){
+      cx = player.x;
+      cy = Math.max(0.55, player.y + 1.60*player.heightRatio + stepBob + breathBob + dipOffset);
+      cz = player.z;
+      lookTX = cx + fDirX*10; lookTY = cy + fDirY*10; lookTZ = cz + fDirZ*10;
+    } else {
+      const pivX=player.x-Math.cos(cam.yaw)*0.56, pivY=player.y+1.54*player.heightRatio+stepBob+dipOffset*0.7, pivZ=player.z+Math.sin(cam.yaw)*0.56;
+      const bX=-fDirX, bY=-fDirY, bZ=-fDirZ;
+      const wh=rayHit(pivX,pivY,pivZ,bX,bY,bZ,cam.dist);
+      cam.curDist=lerp(cam.curDist, wh.hit?Math.max(1.15,wh.dist-0.35):cam.dist, dt*(wh.hit?22:8));
+      cx=pivX+bX*cam.curDist; cy=Math.max(0.45,pivY+bY*cam.curDist); cz=pivZ+bZ*cam.curDist;
+      lookTX=pivX-bX*10; lookTY=pivY-bY*10; lookTZ=pivZ-bZ*10;
+    }
     if(cam.shakeTime>0){cam.shakeTime-=dt;const a=cam.shakeAmp*clamp(cam.shakeTime/0.45,0,1);cx+=(Math.random()*2-1)*a;cy+=(Math.random()*2-1)*a;cz+=(Math.random()*2-1)*a;}
-    M.lookAt(viewMat,[cx,cy,cz],[pivX-bX*10,pivY-bY*10,pivZ-bZ*10],[0,1,0]);
-    M.perspective(projMat,1.04,viewportAspect,0.2,145); M.mul(vpMat,projMat,viewMat);
+    M.lookAt(viewMat,[cx,cy,cz],[lookTX,lookTY,lookTZ],[0,1,0]);
+    M.perspective(projMat,camMode==='fpp'?1.12:1.04,viewportAspect,0.14,145); M.mul(vpMat,projMat,viewMat);
 
     // Atmosphere: Pitch dark when Torch OFF, dramatic blue-white lightning flash, golden AAKHRI SUBAH dawn on victory!
     const vis=lerp(0.11,1.0,player.torchDark) + lightningFlash*1.2;
@@ -1764,8 +1948,12 @@
     gl.uniform1f(loc.uFogDensity,lerp(lerp(0.026,0.0145,player.torchDark),0.009,dawnProgress));
     gl.uniform3f(loc.uCamPos,cx,cy,cz);
 
-    const tDirX=Math.sin(cam.yaw)*Math.cos(cam.pitch*0.65), tDirY=-Math.sin(cam.pitch*0.65), tDirZ=Math.cos(cam.yaw)*Math.cos(cam.pitch*0.65);
-    const atp=[player.x-Math.cos(player.yaw)*0.24+Math.sin(player.yaw)*0.48, player.y+1.18*player.heightRatio, player.z+Math.sin(player.yaw)*0.24+Math.cos(player.yaw)*0.48];
+    const tDirX = camMode==='fpp' ? fDirX : Math.sin(cam.yaw)*Math.cos(cam.pitch*0.65);
+    const tDirY = camMode==='fpp' ? fDirY : -Math.sin(cam.pitch*0.65);
+    const tDirZ = camMode==='fpp' ? fDirZ : Math.cos(cam.yaw)*Math.cos(cam.pitch*0.65);
+    const atp = camMode==='fpp'
+      ? [cx - Math.cos(cam.yaw)*0.12 + fDirX*0.24, cy - 0.12 + fDirY*0.2, cz + Math.sin(cam.yaw)*0.12 + fDirZ*0.24]
+      : [player.x-Math.cos(player.yaw)*0.24+Math.sin(player.yaw)*0.48, player.y+1.18*player.heightRatio, player.z+Math.sin(player.yaw)*0.24+Math.cos(player.yaw)*0.48];
     const tFl=(player.battery>0&&player.battery<20)?(Math.sin(t*29)*0.5+0.5>0.3?0.95:0.2):1;
     gl.uniform3f(loc.uTorchPos,atp[0],atp[1],atp[2]); gl.uniform3f(loc.uTorchDir,tDirX,tDirY,tDirZ);
     gl.uniform1f(loc.uTorchOn,torchActive?1:0); gl.uniform1f(loc.uTorchIntensity,tFl);
@@ -1812,14 +2000,17 @@
     M.fromTRS(mTmp,bellPivot.pos,0,sa,[1,1,1]); drawMesh(meshBell,mTmp,C_BELL,{emission:0.08,spec:0.8});
     M.fromTRS(mTmp,[bellPivot.pos[0],bellPivot.pos[1]-Math.cos(sa)*1.64,bellPivot.pos[2]-Math.sin(sa)*1.64],0,0,[0.42,0.42,0.42]); drawMesh(meshSphere,mTmp,C_IRON,{spec:0.7});
 
-    // Draw Sara
+    // Draw Sara in TPP only; in FPP use exact eye-torch origin so nothing clips the lens!
     const am=!player.grounded?'jump':(player.crouch?'crouch':(player.speedMag>5.5?'run':(player.speedMag>0.2?'walk':'idle')));
-    const tInfo=drawSara(player.x,player.y,player.z,player.yaw,{mode:am,time:t,phase:player.animPhase,speed:player.speedMag,torchPitch:clamp(cam.pitch*0.5,-0.32,0.32)},torchActive);
+    const tInfo = camMode==='tpp'
+      ? drawSara(player.x,player.y,player.z,player.yaw,{mode:am,time:t,phase:player.animPhase,speed:player.speedMag,torchPitch:clamp(cam.pitch*0.5,-0.32,0.32)},torchActive)
+      : { pos: atp };
 
-    // Ghost AI: Nurse Meera + Heartbeat!
+    // Ghost AI: Nurse Meera + Heartbeat + Proximity Vignette Pulse!
+    let ghostDist = 999;
     if(!player.dead && !player.won && ghost.state!=='ward'){
       const toPX=player.x-ghost.x, toPZ=player.z-ghost.z, dp=Math.hypot(toPX,toPZ);
-      // Proximity heartbeat!
+      ghostDist = dp;
       if(dp<20){
         const interval=lerp(0.38,1.25,clamp(dp/20,0,1));
         if(t-lastHeartbeat>=interval){lastHeartbeat=t; playHeartbeat(lerp(0.24,0.06,clamp(dp/20,0,1)));}
@@ -1854,6 +2045,62 @@
       }
     }
     if(!player.won) drawNurseMeera(ghost.x, ghost.z, ghost.yaw, t, ghost.state==='frozen');
+
+    // Pulse lens vignette eerily darker when Nurse Meera hunts close!
+    const vigEl=document.getElementById('lensVignette');
+    if(ghostDist<14 && ghost.state==='hunt'){
+      const p=clamp(1-ghostDist/14,0,1)*(0.55+0.45*Math.sin(t*7.5));
+      vigEl.style.background=`radial-gradient(ellipse at center, rgba(0,0,0,0) ${Math.round(48-p*14)}%, rgba(${Math.round(60*p)},2,6,${(0.48+p*0.36).toFixed(2)}) 78%, rgba(0,0,0,0.92) 100%)`;
+    } else {
+      vigEl.style.background='radial-gradient(ellipse at center, rgba(0,0,0,0) 48%, rgba(2,4,10,0.46) 80%, rgba(0,0,0,0.82) 100%)';
+    }
+
+    // ===== FIRST-PERSON (FPP) 3D HANDHELD METAL TORCH VIEWMODEL =====
+    if(camMode==='fpp' && !player.dead && !player.won){
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      M.perspective(projMat, 0.92, viewportAspect, 0.04, 10.0);
+      gl.uniformMatrix4fv(loc.uViewProj, false, projMat);
+      gl.uniform3f(loc.uCamPos, 0, 0, 0);
+      gl.uniform3f(loc.uMoonDir, 0.3, 0.8, 0.5);
+      gl.uniform3f(loc.uMoonColor, 0.65, 0.72, 0.85);
+      gl.uniform3f(loc.uAmbSky, 0.30, 0.34, 0.42);
+      gl.uniform3f(loc.uAmbGround, 0.14, 0.12, 0.14);
+      gl.uniform1f(loc.uFogDensity, 0.0);
+      gl.uniform1f(loc.uTorchOn, 0.0);
+
+      const vmBobX = (player.speedMag>0.3&&player.grounded) ? Math.sin(player.animPhase)*0.022 : Math.sin(t*1.6)*0.005;
+      const vmBobY = (player.speedMag>0.3&&player.grounded) ? Math.abs(Math.cos(player.animPhase))*0.024 : Math.sin(t*1.9)*0.006;
+      const vmDip  = -player.landDip * 0.28;
+
+      // Camera-space lower-right torch position (faces forward along -Z in camera space!)
+      M.identity(matTorch);
+      M.translate(matTorch, matTorch, 0.30 + player.swayX + vmBobX, -0.25 + player.swayY - vmBobY + vmDip, -0.52);
+      M.rotY(matTorch, matTorch, 0.14 - player.swayX * 1.4);
+      M.rotX(matTorch, matTorch, 0.08 + player.swayY * 1.2);
+
+      // Sara's hand/sleeve cuff gripping the torch
+      M.translate(matPart, matTorch, 0.03, -0.055, 0.11); M.rotX(matPart, matPart, 0.35); M.scale(matPart, matPart, 0.095, 0.12, 0.19);
+      drawMesh(meshBox, matPart, [0.76, 0.58, 0.46, 1], { spec: 0.12 });
+      M.translate(matPart, matTorch, 0.055, -0.08, 0.24); M.rotX(matPart, matPart, 0.4); M.scale(matPart, matPart, 0.12, 0.13, 0.18);
+      drawMesh(meshCyl, matPart, C_WHITE, { tex: texDarkSleeve, spec: 0.22 });
+
+      // Heavy knurled metal body cylinder
+      M.translate(matPart, matTorch, 0, 0, 0.02); M.rotX(matPart, matPart, Math.PI*0.5); M.scale(matPart, matPart, 0.068, 0.26, 0.068);
+      drawMesh(meshCyl, matPart, [0.30, 0.34, 0.40, 1], { spec: 1.0 });
+      // Grip rings
+      [-0.02, 0.04, 0.09].forEach(zOff=>{
+        M.translate(matPart, matTorch, 0, 0, zOff); M.rotX(matPart, matPart, Math.PI*0.5); M.scale(matPart, matPart, 0.074, 0.016, 0.074);
+        drawMesh(meshCyl, matPart, [0.16, 0.18, 0.22, 1], { spec: 0.9 });
+      });
+      // Red tactical thumb switch
+      M.translate(matPart, matTorch, 0, 0.037, -0.01); M.scale(matPart, matPart, 0.024, 0.018, 0.038);
+      drawMesh(meshBox, matPart, [0.90, 0.20, 0.16, 1], { emission: torchActive?0.25:0, spec: 0.6 });
+      // Flared bezel head + glowing glass front lens
+      M.translate(matPart, matTorch, 0, 0, -0.14); M.rotX(matPart, matPart, Math.PI*0.5); M.scale(matPart, matPart, 0.108, 0.095, 0.108);
+      drawMesh(meshLimb, matPart, [0.22, 0.25, 0.30, 1], { spec: 1.0 });
+      M.translate(matPart, matTorch, 0, 0, -0.188); M.scale(matPart, matPart, 0.092, 0.092, 0.024);
+      drawMesh(meshSphere, matPart, torchActive?[1,0.96,0.82,1]:[0.18,0.24,0.32,1], { emission: torchActive?1:0.06, spec: torchActive?0:0.9 });
+    }
 
     // HUD Update
     document.getElementById('hpFill').style.width=`${clamp(player.hp,0,100)}%`;
